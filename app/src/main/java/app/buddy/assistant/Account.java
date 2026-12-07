@@ -533,10 +533,9 @@ final class Account {
                         settle(then, Step.SIGNED_OUT, "");
                     }
                 } else if (grok()) {
-                    // signed in = its saved login (auth.json, which also has the account's email)
-                    String out = Linux.exec(app, "[ -x " + GROK_BIN + " ] || { [ -x /root/.grok/bin/grok ] && mkdir -p /root/.local/bin"
-                            + " && ln -sf /root/.grok/bin/grok " + GROK_BIN + "; }; "
-                            + "[ -x " + GROK_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
+                    // Official install lives under ~/.grok/bin. A leftover ~/.local/bin/grok from bun add -g
+                    // @xai-official/grok (or a dangling symlink after bun remove) must not count as installed.
+                    String out = Linux.exec(app, GROK_PROBE
                             + "[ -s " + GROK_AUTH + " ] && echo GROK_SIGNED=$(jq -r '[.[].email // empty] | first // empty' "
                             + GROK_AUTH + " 2>/dev/null); echo VER=$(" + GROK_BIN + " --version 2>/dev/null)", 60);
                     version = ver(out);
@@ -808,6 +807,11 @@ final class Account {
                             + (vibe() ? " python3 zstd" : "") // Vibe's Python side, and zstd for the glibc it runs on
                             + " && echo TOOLS_OK", 1200);
                     if (!o.contains("TOOLS_OK")) throw new IOException(Linux.lockNote(app, tail(o)));
+                    // Bun for the interactive terminal (PATH + profile aliases). Agent installs still use npm.
+                    try {
+                        Linux.exec(app, "[ -x /root/bin/buddy-bun ] && /root/bin/buddy-bun ensure || true", 300);
+                    } catch (Exception ignored) {
+                    }
                 }
                 if (claude()) {
                     set(Step.INSTALLING, app.getString(R.string.account_downloading_claude));
@@ -822,15 +826,27 @@ final class Account {
                     if (!o.contains("AGENT_OK")) throw new IOException(tail(o));
                 } else if (grok()) {
                     set(Step.INSTALLING, app.getString(R.string.account_downloading, name()));
-                    // xAI's installer fetches one static binary (it runs on Alpine as it is) into ~/.grok/bin and links it
-                    // in ~/.local/bin, but only when that folder exists already; otherwise it links in /usr/local/bin.
-                    // With Grok as the first agent nothing had made ~/.local/bin yet (Claude Code's installer does), so
-                    // Buddy makes it first, and links the binary there itself should the installer not have.
-                    String o = Linux.exec(app, "mkdir -p /root/.local/bin"
+                    // Official Buddy Grok agent = xAI's install.sh → ~/.grok/bin (static musl-friendly binary).
+                    // Never adopt @xai-official/grok from bun/npm (~/.bun/bin) as the agent binary.
+                    // install.sh links into ~/.local/bin only when that folder already exists; otherwise /usr/local/bin.
+                    String o = Linux.exec(app, "mkdir -p /root/.local/bin /root/.grok/bin"
                             + " && curl -fsSL https://x.ai/cli/install.sh -o /tmp/grok-install.sh"
-                            + " && bash /tmp/grok-install.sh 2>&1 | tail -5"
-                            + " && { [ -x " + GROK_BIN + " ] || ln -sf /root/.grok/bin/grok " + GROK_BIN + "; }"
-                            + " && " + GROK_BIN + " --version && echo AGENT_OK", 1800);
+                            + " || { echo 'GROK_CURL_FAILED: could not download https://x.ai/cli/install.sh'; exit 1; }"
+                            + " && bash /tmp/grok-install.sh >/tmp/grok-install.log 2>&1"
+                            + " || { echo 'GROK_INSTALL_FAILED'; tail -80 /tmp/grok-install.log; exit 1; }"
+                            + " && SRC=''"
+                            + " && if [ -x /root/.grok/bin/grok ]; then SRC=/root/.grok/bin/grok;"
+                            + " elif [ -x /usr/local/bin/grok ]; then"
+                            + " t=$(readlink -f /usr/local/bin/grok 2>/dev/null || echo /usr/local/bin/grok);"
+                            + " case \"$t\" in */.bun/*|*bun/install*) ;; *) SRC=/usr/local/bin/grok;; esac; fi"
+                            + " && if [ -z \"$SRC\" ] || [ ! -x \"$SRC\" ]; then"
+                            + " echo 'GROK_BINARY_MISSING: install.sh finished but no official grok binary found';"
+                            + " echo '--- install log ---'; tail -80 /tmp/grok-install.log; exit 1; fi"
+                            + " && ln -sfn \"$SRC\" " + GROK_BIN
+                            + " && VER=$(" + GROK_BIN + " --version 2>&1) || {"
+                            + " echo \"GROK_VERSION_FAILED: $VER\"; echo '--- install log ---';"
+                            + " tail -40 /tmp/grok-install.log; exit 1; }"
+                            + " && echo \"$VER\" && echo AGENT_OK", 1800);
                     if (!o.contains("AGENT_OK")) throw new IOException(tail(o));
                 } else if (pi()) {
                     set(Step.INSTALLING, app.getString(R.string.account_downloading, name()));
@@ -924,6 +940,27 @@ final class Account {
 
     private static final String GROK_BIN = "/root/.local/bin/grok";
     private static final String GROK_AUTH = "/root/.grok/auth.json";
+    /**
+     * Detect a real xAI Grok Build install under ~/.grok/bin only. Orphan ~/.local/bin/grok from
+     * {@code bun add -g @xai-official/grok} (or a dangling symlink after bun remove) is deleted so Settings shows
+     * Install again.
+     */
+    private static final String GROK_PROBE = ""
+            + "mkdir -p /root/.local/bin; "
+            + "if [ -x /root/.grok/bin/grok ] && /root/.grok/bin/grok --version >/dev/null 2>&1; then "
+            + "ln -sfn /root/.grok/bin/grok " + GROK_BIN + "; "
+            + "elif [ -x /usr/local/bin/grok ]; then "
+            + "t=$(readlink -f /usr/local/bin/grok 2>/dev/null || echo /usr/local/bin/grok); "
+            + "case \"$t\" in */.bun/*|*bun/install*) rm -f " + GROK_BIN + "; echo NOTINSTALLED; exit 0;; esac; "
+            + "if /usr/local/bin/grok --version >/dev/null 2>&1; then ln -sfn /usr/local/bin/grok " + GROK_BIN + "; "
+            + "else rm -f " + GROK_BIN + "; echo NOTINSTALLED; exit 0; fi; "
+            + "else "
+            + "rm -f " + GROK_BIN + "; echo NOTINSTALLED; exit 0; "
+            + "fi; ";
+    /** Removes Buddy's Grok agent files (and a leftover bun global symlink if present). */
+    private static final String GROK_REMOVE = " rm -f " + GROK_BIN + " /usr/local/bin/grok /root/.bun/bin/grok 2>/dev/null;"
+            + " rm -rf /root/.grok 2>/dev/null;"
+            + " if [ -x /root/.bun/bin/bun ]; then /root/.bun/bin/bun remove -g @xai-official/grok >/dev/null 2>&1 || true; fi;";
     private static volatile boolean grokModelsBusy;
     private static volatile long grokModelsAt;
 
@@ -1366,7 +1403,11 @@ final class Account {
         new Thread(() -> {
             try {
                 if (agy()) Linux.exec(app, "rm -f " + AGY_TOKEN, 60); // agy only signs out from its own screen (/logout)
-                else if (grok()) Linux.exec(app, GROK_BIN + " logout", 60);
+                else if (grok()) {
+                    // Prefer grok logout; always clear auth.json so a broken/bun leftover binary can't block sign-out
+                    Linux.exec(app, "{ [ -x " + GROK_BIN + " ] && " + GROK_BIN + " logout; } >/dev/null 2>&1; rm -f "
+                            + GROK_AUTH + " /root/.grok/credentials.json 2>/dev/null; true", 60);
+                }
                 // (its own command: the key or the account's tokens go; a META_API_KEY of the user's shell isn't Buddy's)
                 else if (muse()) Linux.exec(app, "MUSE_NO_AUTO_UPDATE=1 " + MUSE_BIN + " logout", 60);
                 // Vibe has no sign-out command for a key: its line in Vibe's .env goes, anything else there stays
@@ -1382,6 +1423,26 @@ final class Account {
                         + "then del(.env) else . end' $f > $f.new && mv $f.new $f", 60);
             } catch (Exception ignored) {
             }
+            refresh(app);
+        }).start();
+    }
+
+    /**
+     * Removes Grok from Buddy's Linux (binary, ~/.grok, bun leftover). Settings then shows Install. Only for Grok:
+     * other agents have no uninstall path yet.
+     */
+    void uninstall(Context c) {
+        if (!grok() || busy()) return;
+        final Context app = c.getApplicationContext();
+        set(Step.CHECKING, "");
+        new Thread(() -> {
+            try {
+                Linux.exec(app, GROK_REMOVE + " echo REMOVED", 120);
+            } catch (Exception ignored) {
+            }
+            version = "";
+            email = "";
+            plan = "";
             refresh(app);
         }).start();
     }

@@ -15,28 +15,39 @@ import org.json.JSONObject;
 
 /**
  * Computers agents can work on: the user's own computers, reached over SSH from Buddy's Linux (Settings → Other
- * devices). Buddy makes one key for them; the user adds its public half to each computer's authorized_keys.
+ * devices). Auth is either Buddy's Ed25519 key (public half in authorized_keys) or a password kept in Secrets.
  *
- * The private key is kept out of Buddy's Linux, where an agent with Linux tools could copy it: it stays in Buddy's own
- * storage and, for each command, goes through a pipe into an ssh-agent of that command's own, which confirms one use
- * only (ssh-add -c with a confirm program that says yes once, then ends the agent). Another process in Buddy's Linux
- * could still race for that one use; it's kept short, not impossible. Every command shows on an approval card first.
+ * The private key and passwords stay out of Buddy's Linux, where an agent with Linux tools could copy them: they stay
+ * in Buddy's own storage and, for each command, go through a pipe into a short-lived ssh-agent (key) or SSH_ASKPASS
+ * (password). Every command shows on an approval card first.
  */
 final class Computers {
+    static final String AUTH_KEY = "key";
+    static final String AUTH_PASSWORD = "password";
+
     private Computers() {
     }
 
     static final class Computer {
-        final String id, name, host, user, mode;
+        final String id, name, host, user, mode, auth;
         final int port;
 
         Computer(String id, String name, String host, String user, int port, String mode) {
+            this(id, name, host, user, port, mode, AUTH_KEY);
+        }
+
+        Computer(String id, String name, String host, String user, int port, String mode, String auth) {
             this.id = id;
             this.name = name;
             this.host = host;
             this.user = user;
             this.port = port;
             this.mode = mode;
+            this.auth = AUTH_PASSWORD.equals(auth) ? AUTH_PASSWORD : AUTH_KEY;
+        }
+
+        boolean passwordAuth() {
+            return AUTH_PASSWORD.equals(auth);
         }
 
         String where() {
@@ -48,6 +59,10 @@ final class Computers {
         return c.getApplicationContext().getSharedPreferences("computers", Context.MODE_PRIVATE);
     }
 
+    static String secretName(String id) {
+        return "computer_pw_" + id;
+    }
+
     static synchronized List<Computer> all(Context c) {
         List<Computer> out = new ArrayList<>();
         try {
@@ -55,7 +70,7 @@ final class Computers {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 out.add(new Computer(o.getString("id"), o.getString("name"), o.getString("host"), o.getString("user"),
-                        o.optInt("port", 22), o.optString("mode", "each")));
+                        o.optInt("port", 22), o.optString("mode", "each"), o.optString("auth", AUTH_KEY)));
             }
         } catch (Exception ignored) {
         }
@@ -66,7 +81,7 @@ final class Computers {
         JSONArray a = new JSONArray();
         try {
             for (Computer m : list) a.put(new JSONObject().put("id", m.id).put("name", m.name).put("host", m.host)
-                    .put("user", m.user).put("port", m.port).put("mode", m.mode));
+                    .put("user", m.user).put("port", m.port).put("mode", m.mode).put("auth", m.auth));
         } catch (Exception ignored) {
         }
         sp(c).edit().putString("all", a.toString()).apply();
@@ -74,6 +89,9 @@ final class Computers {
 
     static void add(Context c, Computer m) {
         List<Computer> list = all(c);
+        for (Computer o : list) {
+            if (o.name.equalsIgnoreCase(m.name) && !o.id.equals(m.id)) Secrets.remove(c, secretName(o.id));
+        }
         list.removeIf(o -> o.name.equalsIgnoreCase(m.name));
         list.add(m);
         save(c, list);
@@ -83,6 +101,12 @@ final class Computers {
         List<Computer> list = all(c);
         list.removeIf(o -> o.id.equals(id));
         save(c, list);
+        Secrets.remove(c, secretName(id));
+    }
+
+    static void setPassword(Context c, String id, String password) throws Exception {
+        if (password == null || password.isEmpty()) throw new IllegalArgumentException("password");
+        Secrets.put(c, secretName(id), password);
     }
 
     static Computer find(Context c, String name) {
@@ -134,6 +158,11 @@ final class Computers {
 
     /** Runs a command on a computer; its output (stdout and stderr), with the exit code. */
     static String run(Context c, Computer m, String command, int timeoutSec) throws Exception {
+        if (m.passwordAuth()) return runPassword(c, m, command, timeoutSec);
+        return runKey(c, m, command, timeoutSec);
+    }
+
+    private static String runKey(Context c, Computer m, String command, int timeoutSec) throws Exception {
         File key = keyFile(c);
         if (!key.isFile()) return "FAILED: Buddy has no key for computers yet: add a computer in Settings → Other devices first.";
         String script = "command -v ssh >/dev/null || " + Linux.apk(20) + "add -q openssh-client-default >/dev/null 2>&1 || "
@@ -157,6 +186,41 @@ final class Computers {
         try (OutputStream in = p.getOutputStream()) { // the key, through the pipe only, then the end of it
             in.write(java.nio.file.Files.readAllBytes(key.toPath()));
         }
+        return finish(p, timeoutSec);
+    }
+
+    /**
+     * Password auth: password bytes only on the pipe into a temp dir under Linux, then SSH_ASKPASS; never left in prefs
+     * or agent-readable storage. PreferredAuthentications=password so BatchMode is not needed.
+     */
+    private static String runPassword(Context c, Computer m, String command, int timeoutSec) throws Exception {
+        String pw = Secrets.get(c, secretName(m.id));
+        if (pw == null || pw.isEmpty()) {
+            return "FAILED: Buddy has no password stored for this computer. Add it again in Settings → Other devices.";
+        }
+        String script = "command -v ssh >/dev/null || " + Linux.apk(20) + "add -q openssh-client-default >/dev/null 2>&1 || "
+                + "{ echo 'Could not install the SSH client (openssh-client-default) in Buddy'\\''s Linux.'; exit 255; }\n"
+                + "d=$(mktemp -d) && chmod 700 $d || exit 255\n"
+                + "IFS= read -r PW || exit 255\n"
+                + "printf '%s\\n' \"$PW\" > $d/pw && chmod 600 $d/pw\n"
+                + "printf '#!/bin/sh\\ncat %s/pw\\n' \"$d\" > $d/ask && chmod 700 $d/ask\n"
+                + "mkdir -p /root/.buddy\n"
+                + "SSH_ASKPASS=$d/ask SSH_ASKPASS_REQUIRE=force DISPLAY=:0 "
+                + "ssh -n -o PreferredAuthentications=password -o PubkeyAuthentication=no "
+                + "-o NumberOfPasswordPrompts=1 -o WarnWeakCrypto=no -o StrictHostKeyChecking=accept-new "
+                + "-o UserKnownHostsFile=/root/.buddy/computers_known_hosts "
+                + "-o ConnectTimeout=15 -o ServerAliveInterval=30 -p " + m.port + " " + quote(m.user + "@" + m.host) + " -- "
+                + quote(command) + "\n"
+                + "s=$?; rm -rf $d; exit $s\n";
+        Process p = Linux.builder(c, "/bin/sh", "-c", script).start();
+        try (OutputStream in = p.getOutputStream()) {
+            in.write(pw.getBytes(StandardCharsets.UTF_8));
+            in.write('\n');
+        }
+        return finish(p, timeoutSec);
+    }
+
+    private static String finish(Process p, int timeoutSec) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Thread reader = new Thread(() -> {
             try (InputStream is = p.getInputStream()) {

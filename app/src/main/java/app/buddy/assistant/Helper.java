@@ -23,6 +23,7 @@ final class Helper {
             {"linux/buddy-browser", "/root/bin/buddy-browser", "700"}, // the background browser (Browser)
             {"linux/buddy-copilot", "/root/bin/buddy-copilot", "755"}, // runs Copilot on Node (linked by Account.install)
             {"linux/buddy-vibe", "/root/bin/buddy-vibe", "755"}, // installs and runs Mistral Vibe (linked by Account.install)
+            {"linux/buddy-bun", "/root/bin/buddy-bun", "755"}, // installs Bun for the terminal (PATH prefers ~/.bun/bin)
             {"linux/profile.sh", "/etc/profile.d/buddy.sh", "644"},
             {"linux/arecord", "/usr/local/bin/arecord", "755"},
             {"linux/asound-cards", "/etc/buddy/asound-cards", "644"},
@@ -36,6 +37,11 @@ final class Helper {
             {"linux/android-app/SKILL.md", "/root/.buddy/work/.claude/skills/android-app/SKILL.md", "600"},
             {"linux/android-app/build-apk.sh", "/root/.buddy/work/.claude/skills/android-app/build-apk.sh", "700"},
             {"linux/android-app/setup-toolchain.sh", "/root/.buddy/work/.claude/skills/android-app/setup-toolchain.sh", "700"},
+            // InVxTermux skills (Settings → Skills / ~/.agents/skills); not stock com.termux
+            {"linux/skills/ivx-termux-setup/SKILL.md", "/root/.agents/skills/ivx-termux-setup/SKILL.md", "600"},
+            {"linux/skills/ivx-termux-setup/agents-snippet.md", "/root/.agents/skills/ivx-termux-setup/agents-snippet.md", "600"},
+            {"linux/skills/ivx-termux-api/SKILL.md", "/root/.agents/skills/ivx-termux-api/SKILL.md", "600"},
+            {"linux/skills/ivx-termux-api/reference.md", "/root/.agents/skills/ivx-termux-api/reference.md", "600"},
     };
     private static final ExecutorService pool = Executors.newCachedThreadPool();
     private static int syncedFor = -1;

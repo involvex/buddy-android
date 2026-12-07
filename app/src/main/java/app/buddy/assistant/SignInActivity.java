@@ -194,6 +194,7 @@ public class SignInActivity extends Screen implements Account.Listener {
                 if (acc.claude() || "codex".equals(acc.agent)) secondary(getString(R.string.signin_api_key),
                         v -> startActivity(new Intent(this, AddConnectionActivity.class)
                                 .putExtra(AddConnectionActivity.EXTRA_TAB, AddConnectionActivity.KEYS)));
+                if (acc.grok()) grokRemoveButton();
                 break;
             case WAITING_BROWSER:
                 if (acc.url == null) {
@@ -276,6 +277,7 @@ public class SignInActivity extends Screen implements Account.Listener {
                     secondary(getString(acc.claude() ? R.string.signin_with_claude : R.string.signin_with_chatgpt),
                             v -> acc.startLogin(this));
                 }
+                if (acc.grok()) grokRemoveButton();
                 break;
             case ERROR:
                 header(R.drawable.ms_error, getString(R.string.signin_error_title), acc.detail, false);
@@ -364,6 +366,13 @@ public class SignInActivity extends Screen implements Account.Listener {
         LinearLayout.LayoutParams p = full();
         p.topMargin = dp(this, 4);
         body.addView(t, p);
+    }
+
+    /** Clears Grok's binary and ~/.grok (and a bun leftover) so Settings can show Install again. */
+    private void grokRemoveButton() {
+        secondary(getString(R.string.signin_remove_grok), v -> confirmSheet(this,
+                getString(R.string.signin_remove_grok_title), getString(R.string.signin_remove_grok_text),
+                getString(R.string.signin_remove_grok), true, () -> acc.uninstall(this)));
     }
 
     /** Pi has no models of its own: it signs in to a provider the user picks (their Claude, ChatGPT or Copilot plan, an

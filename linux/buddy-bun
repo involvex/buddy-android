@@ -1,0 +1,37 @@
+#!/bin/sh
+# Ensures Bun is installed in Buddy's Linux (Alpine under proot). Called from Account.install
+# and safe to re-run. Does not replace system npm: Account still uses npm for agent installs.
+# Interactive shells prefer bun via /etc/profile.d/buddy.sh aliases once bun is on PATH.
+set -eu
+BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+BIN="$BUN_INSTALL/bin/bun"
+
+ensure() {
+  if [ -x "$BIN" ]; then
+    mkdir -p "$HOME/.local/bin"
+    [ -x "$HOME/.local/bin/bun" ] || ln -sf "$BIN" "$HOME/.local/bin/bun"
+    echo "BUN_OK=$("$BIN" --version 2>/dev/null || true)"
+    return 0
+  fi
+  command -v curl >/dev/null 2>&1 || {
+    echo "bun: curl missing; install base tools first"
+    return 1
+  }
+  export BUN_INSTALL
+  # Official installer: static musl-friendly binary into $BUN_INSTALL/bin
+  curl -fsSL https://bun.sh/install -o /tmp/buddy-bun-install.sh
+  bash /tmp/buddy-bun-install.sh
+  rm -f /tmp/buddy-bun-install.sh
+  if [ ! -x "$BIN" ]; then
+    echo "bun: install finished but $BIN is missing"
+    return 1
+  fi
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "$BIN" "$HOME/.local/bin/bun"
+  echo "BUN_OK=$("$BIN" --version 2>/dev/null || true)"
+}
+
+case "${1:-ensure}" in
+  --ensure|ensure) ensure ;;
+  *) echo "usage: buddy-bun ensure"; exit 2 ;;
+esac

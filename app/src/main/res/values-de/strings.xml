@@ -772,6 +772,9 @@
     <string name="signin_signed_in">Angemeldet</string>
     <string name="signin_agent_ready">%1$s ist bereit.</string>
     <string name="signin_done">Fertig</string>
+    <string name="signin_remove_grok">Grok entfernen</string>
+    <string name="signin_remove_grok_title">Grok aus Buddy entfernen?</string>
+    <string name="signin_remove_grok_text">Löscht Grok Build aus Buddys Linux (und eine übrig gebliebene bun-Installation, falls vorhanden). Du kannst es später erneut installieren.</string>
     <string name="signin_sign_out">Abmelden</string>
     <string name="signin_sign_out_title">Bei %1$s abmelden?</string>
     <string name="signin_sign_out_text">%1$s funktioniert in Buddy erst wieder, wenn du dich erneut anmeldest.</string>
@@ -2067,6 +2070,7 @@
     <string name="computers_intro">Agenten führen Befehle auf deinen eigenen Computern über SSH aus, so wie du es in einem Terminal tun würdest. Die Befehle erscheinen zuerst auf einer Karte.</string>
     <string name="computers_mode_each">Fragt vor jedem Befehl</string>
     <string name="computers_remove_text">Agenten erreichen ihn nicht mehr. Buddys Schlüssel bleibt in seiner authorized_keys, bis du ihn dort entfernst.</string>
+    <string name="computers_remove_password_text">Agenten erreichen ihn nicht mehr. Das gespeicherte Passwort wird vom Handy entfernt.</string>
     <string name="computers_add">Computer hinzufügen</string>
     <string name="computers_need_linux">Zum Hinzufügen eines Computers braucht Buddy seine Linux-Tools: Installiere sie zuerst in den Einstellungen.</string>
     <string name="computers_name">Name</string>
@@ -2074,6 +2078,12 @@
     <string name="computers_host">Adresse (Tailscale-Name oder IP)</string>
     <string name="computers_user">Benutzer auf diesem Computer</string>
     <string name="computers_port">SSH-Port</string>
+    <string name="computers_auth">So meldet sich Buddy an</string>
+    <string name="computers_auth_key">SSH-Schlüssel</string>
+    <string name="computers_auth_password">Passwort</string>
+    <string name="computers_password">SSH-Passwort</string>
+    <string name="computers_password_info">Buddy speichert das Passwort verschlüsselt auf dem Handy (nicht in Linux). Ein Schlüssel ist sicherer, wenn möglich.</string>
+    <string name="computers_password_needed">Gib das SSH-Passwort für diesen Benutzer ein.</string>
     <string name="computers_key_info">Füge diese Zeile in ~/.ssh/authorized_keys des Computers ein (unter Windows: OpenSSH Server einschalten, dann dieselbe Datei in deinem Benutzerordner, oder administrators_authorized_keys für ein Administratorkonto):</string>
     <string name="computers_key_making">Buddys Schlüssel wird erstellt…</string>
     <string name="computers_key_failed">Buddy konnte seinen Schlüssel nicht erstellen: %1$s</string>

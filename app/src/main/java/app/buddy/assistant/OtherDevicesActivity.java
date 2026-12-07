@@ -131,13 +131,16 @@ public class OtherDevicesActivity extends Screen {
             r.setPaddingRelative(dp(this, 16), dp(this, 10), dp(this, 8), dp(this, 10));
             LinearLayout tx = column(this);
             tx.addView(single(title(this, m.name, 15)));
-            TextView w = text(this, m.where() + " · " + getString(R.string.computers_mode_each), 13, MUTED);
+            TextView w = text(this, m.where() + " · "
+                    + getString(m.passwordAuth() ? R.string.computers_auth_password : R.string.computers_auth_key)
+                    + " · " + getString(R.string.computers_mode_each), 13, MUTED);
             tx.addView(w);
             r.addView(tx, weight1());
             Button rm = button(this, getString(R.string.web_remove), false);
             rm.setTextColor(ERR);
             rm.setOnClickListener(v -> confirmSheet(this, getString(R.string.web_remove_title, m.name),
-                    getString(R.string.computers_remove_text), getString(R.string.web_remove), true, () -> {
+                    getString(m.passwordAuth() ? R.string.computers_remove_password_text : R.string.computers_remove_text),
+                    getString(R.string.web_remove), true, () -> {
                         Computers.remove(this, m.id);
                         render();
                     }));
@@ -165,7 +168,7 @@ public class OtherDevicesActivity extends Screen {
         return et;
     }
 
-    /** Name, address and user; Buddy's key to add on that computer (every command asks). */
+    /** Name, address and user; Buddy's key or a password (every command asks). */
     private void addSheet() {
         if (!Linux.installed(this)) {
             Toast.makeText(this, R.string.computers_need_linux, Toast.LENGTH_LONG).show();
@@ -182,7 +185,23 @@ public class OtherDevicesActivity extends Screen {
         c.addView(host, gap(8));
         c.addView(user, gap(8));
         c.addView(port, gap(8));
-        c.addView(text(this, getString(R.string.computers_key_info), 13, MUTED), gap(14));
+
+        final boolean[] usePassword = {false};
+        TextView authLabel = text(this, getString(R.string.computers_auth), 13, MUTED);
+        c.addView(authLabel, gap(14));
+        LinearLayout authRow = row(this);
+        Button keyMode = button(this, getString(R.string.computers_auth_key), true);
+        Button pwMode = button(this, getString(R.string.computers_auth_password), false);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(this, 40), 1);
+        half.setMarginEnd(dp(this, 6));
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(this, 40), 1);
+        half2.setMarginStart(dp(this, 6));
+        authRow.addView(keyMode, half);
+        authRow.addView(pwMode, half2);
+        c.addView(authRow, gap(6));
+
+        TextView keyInfo = text(this, getString(R.string.computers_key_info), 13, MUTED);
+        c.addView(keyInfo, gap(14));
         TextView key = text(this, getString(R.string.computers_key_making), 12, TEXT);
         key.setTypeface(android.graphics.Typeface.MONOSPACE);
         key.setTextIsSelectable(true);
@@ -192,6 +211,37 @@ public class OtherDevicesActivity extends Screen {
         Button copy = button(this, getString(R.string.computers_copy_key), false);
         copy.setEnabled(false);
         c.addView(copy, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 40)));
+
+        TextView pwInfo = text(this, getString(R.string.computers_password_info), 13, MUTED);
+        pwInfo.setVisibility(android.view.View.GONE);
+        c.addView(pwInfo, gap(14));
+        android.widget.EditText password = field(getString(R.string.computers_password), "");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setVisibility(android.view.View.GONE);
+        c.addView(password, gap(8));
+
+        Runnable showAuth = () -> {
+            boolean pw = usePassword[0];
+            keyInfo.setVisibility(pw ? android.view.View.GONE : android.view.View.VISIBLE);
+            key.setVisibility(pw ? android.view.View.GONE : android.view.View.VISIBLE);
+            copy.setVisibility(pw ? android.view.View.GONE : android.view.View.VISIBLE);
+            pwInfo.setVisibility(pw ? android.view.View.VISIBLE : android.view.View.GONE);
+            password.setVisibility(pw ? android.view.View.VISIBLE : android.view.View.GONE);
+            keyMode.setBackground(rounded(this, pw ? CARD2 : ACCENT, 14));
+            keyMode.setTextColor(pw ? TEXT : ON_ACCENT);
+            pwMode.setBackground(rounded(this, pw ? ACCENT : CARD2, 14));
+            pwMode.setTextColor(pw ? ON_ACCENT : TEXT);
+        };
+        keyMode.setOnClickListener(v -> {
+            usePassword[0] = false;
+            showAuth.run();
+        });
+        pwMode.setOnClickListener(v -> {
+            usePassword[0] = true;
+            showAuth.run();
+        });
+        showAuth.run();
+
         TextView status = text(this, "", 13, MUTED);
         c.addView(status, gap(8));
         Button save = button(this, getString(R.string.computers_check_add), true);
@@ -231,14 +281,32 @@ public class OtherDevicesActivity extends Screen {
                 status.setText(R.string.computers_fill_in);
                 return;
             }
-            Computers.Computer m = new Computers.Computer(Computers.newId(), n, h, u, pt, "each");
+            boolean pw = usePassword[0];
+            String pass = password.getText().toString();
+            if (pw && pass.isEmpty()) {
+                status.setText(R.string.computers_password_needed);
+                return;
+            }
+            String id = Computers.newId();
+            Computers.Computer m = new Computers.Computer(id, n, h, u, pt, "each",
+                    pw ? Computers.AUTH_PASSWORD : Computers.AUTH_KEY);
             save.setEnabled(false);
             status.setText(R.string.computers_checking);
             new Thread(() -> {
+                try {
+                    if (pw) Computers.setPassword(this, id, pass);
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        save.setEnabled(true);
+                        status.setText(getString(R.string.computers_check_failed, String.valueOf(e.getMessage())));
+                    });
+                    return;
+                }
                 String why = Computers.check(this, m);
                 runOnUiThread(() -> {
                     save.setEnabled(true);
                     if (why != null) {
+                        if (pw) Secrets.remove(this, Computers.secretName(id));
                         status.setText(getString(R.string.computers_check_failed, why)); // SSH's own words
                         return;
                     }

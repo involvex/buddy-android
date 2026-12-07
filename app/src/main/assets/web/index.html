@@ -2192,7 +2192,7 @@ function confirmRemove(title, text, yes, run) {
       el('button', {class: 'btn deny', onclick: () => { close(); run(); }}, yes))));
 }
 
-/** Adding a computer: its details, Buddy's key to copy onto it, and the phone's OK (a card there), then a try. */
+/** Adding a computer: its details, Buddy's key or a password, and the phone's OK (a card there), then a try. */
 function addComputer(d) {
   const box = el('div', {class: 'pcard'});
   box.append(el('span', {class: 't'}, 'Add a computer'));
@@ -2200,14 +2200,33 @@ function addComputer(d) {
   const f = (label, attrs) => { const i = el('input', Object.assign({'aria-label': label, placeholder: label}, attrs)); return [i, el('label', {style: 'display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);flex:1 1 180px'}, label, i)]; };
   const [name, nl] = f('Name', {value: 'My computer', maxlength: '40'}), [host, hl] = f('Address (its Tailscale name or IP)', {}),
     [user, ul] = f('Your user name on it', {}), [port, pl] = f('Port', {value: '22', inputmode: 'numeric', style: 'max-width:110px'});
+  let auth = 'key';
+  const keyBtn = el('button', {class: 'btn small primary', type: 'button'}, 'SSH key');
+  const pwBtn = el('button', {class: 'btn small', type: 'button'}, 'Password');
+  const authRow = el('div', {class: 'row'}, keyBtn, pwBtn);
+  const keyHint = el('div', {class: 'w'}, 'Put Buddy’s key on the computer: add this line to ~/.ssh/authorized_keys there. On Windows, turn on OpenSSH Server and use C:\\Users\\<you>\\.ssh\\authorized_keys, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account.');
   const keyBox = el('pre', {style: 'margin:0;background:var(--bg);border-radius:12px;padding:10px 12px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere'}, 'Getting Buddy’s key…');
   const copyBtn = el('button', {class: 'btn small', disabled: true}, icon(I.copy, 16), 'Copy the key');
   copyBtn.style.cssText = 'display:flex;align-items:center;gap:6px;align-self:flex-start';
+  const pwHint = el('div', {class: 'w', style: 'display:none'}, 'Buddy stores the password encrypted on the phone (not in Linux). Prefer a key when you can.');
+  const [password, pwl] = f('SSH password', {type: 'password', autocomplete: 'current-password'});
+  pwl.style.display = 'none';
   const status = el('div', {class: 'w', role: 'status'});
   const go = el('button', {class: 'btn primary', style: 'align-self:flex-start'}, 'Add, and approve it on the phone');
+  const showAuth = () => {
+    const pw = auth === 'password';
+    keyHint.style.display = pw ? 'none' : '';
+    keyBox.style.display = pw ? 'none' : '';
+    copyBtn.style.display = pw ? 'none' : 'flex';
+    pwHint.style.display = pw ? '' : 'none';
+    pwl.style.display = pw ? '' : 'none';
+    keyBtn.className = 'btn small' + (pw ? '' : ' primary');
+    pwBtn.className = 'btn small' + (pw ? ' primary' : '');
+  };
+  keyBtn.onclick = () => { auth = 'key'; showAuth(); };
+  pwBtn.onclick = () => { auth = 'password'; showAuth(); };
   box.append(el('div', {class: 'row'}, nl, hl), el('div', {class: 'row'}, ul, pl),
-    el('div', {class: 'w'}, 'Put Buddy’s key on the computer: add this line to ~/.ssh/authorized_keys there. On Windows, turn on OpenSSH Server and use C:\\Users\\<you>\\.ssh\\authorized_keys, or C:\\ProgramData\\ssh\\administrators_authorized_keys for an administrator account.'),
-    keyBox, copyBtn, go, status);
+    el('div', {class: 'w'}, 'How Buddy signs in'), authRow, keyHint, keyBox, copyBtn, pwHint, pwl, go, status);
   api('/web/computer-key', {}).then(r => {
     if (r.error) { keyBox.textContent = r.error; return; }
     keyBox.textContent = r.key; copyBtn.disabled = false;
@@ -2218,7 +2237,9 @@ function addComputer(d) {
     status.textContent = 'Approve it on your phone: a card asks there. Then Buddy tries to get in…';
     status.style.color = '';
     try {
-      const r = await api('/web/computer-add', {name: name.value, host: host.value, user: user.value, port: Number(port.value) || 22});
+      const body = {name: name.value, host: host.value, user: user.value, port: Number(port.value) || 22, auth};
+      if (auth === 'password') body.password = password.value;
+      const r = await api('/web/computer-add', body);
       if (r.error) { status.textContent = r.error; status.style.color = 'var(--err)'; }
       else { status.textContent = 'Added. Agents can use it now: each command asks first.'; loadView(); }
     } catch (e) { status.textContent = e.message; status.style.color = 'var(--err)'; }

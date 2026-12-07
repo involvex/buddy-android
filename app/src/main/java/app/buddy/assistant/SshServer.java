@@ -160,7 +160,7 @@ final class SshServer {
                 + "AuthorizedKeysFile .ssh/authorized_keys\nAllowTcpForwarding yes\nPrintMotd no\nPidFile none\n"
                 + "Subsystem sftp internal-sftp\n"
                 // sessions get a fresh environment: Buddy's PATH (Claude Code lives in ~/.local/bin) and UTF-8
-                + "SetEnv PATH=/root/.local/bin:/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+                + "SetEnv PATH=/root/.bun/bin:/root/.local/bin:/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
                 + " LANG=C.UTF-8 COLORTERM=truecolor\n");
     }
 

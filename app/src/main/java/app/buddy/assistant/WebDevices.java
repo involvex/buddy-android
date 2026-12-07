@@ -184,18 +184,33 @@ final class WebDevices {
     private static JSONObject addComputer(Context c, JSONObject in) throws Exception {
         String n = in.optString("name").trim(), h = in.optString("host").trim(), u = in.optString("user").trim();
         int pt = in.optInt("port", 22);
+        String auth = Computers.AUTH_PASSWORD.equals(in.optString("auth")) ? Computers.AUTH_PASSWORD : Computers.AUTH_KEY;
+        String pass = in.optString("password", "");
         if (n.isEmpty() || n.length() > 40 || !Computers.validHost(h) || !Computers.validUser(u) || pt < 1 || pt > 65535)
             return new JSONObject().put("error", "Fill in a name, the computer's address and your user name there.");
+        if (Computers.AUTH_PASSWORD.equals(auth) && pass.isEmpty())
+            return new JSONObject().put("error", "Enter the SSH password for that user.");
         if (!Linux.installed(c)) return new JSONObject().put("error", "Adding a computer needs Buddy's Linux: install it on the phone first.");
         BuddyService svc = BuddyService.get();
         if (svc == null) return new JSONObject().put("error", "Buddy's accessibility isn't on on the phone.");
         if (!adding.compareAndSet(false, true)) return new JSONObject().put("error", "Another computer is being added: answer that card first.");
+        String id = Computers.newId();
         try {
-            Computers.Computer m = new Computers.Computer(Computers.newId(), n, h, u, pt, "each");
+            Computers.Computer m = new Computers.Computer(id, n, h, u, pt, "each", auth);
             String answer = askOnPhone(svc, c.getString(R.string.web_card_computer, n, m.where()));
             if (!answer.startsWith("APPROVED")) return new JSONObject().put("error", "Not added: it wasn't allowed on the phone.");
+            if (m.passwordAuth()) {
+                try {
+                    Computers.setPassword(c, id, pass);
+                } catch (Exception e) {
+                    return new JSONObject().put("error", "Buddy couldn't store the password.");
+                }
+            }
             String why = Computers.check(c, m);
-            if (why != null) return new JSONObject().put("error", "Buddy couldn't get in: " + why);
+            if (why != null) {
+                if (m.passwordAuth()) Secrets.remove(c, Computers.secretName(id));
+                return new JSONObject().put("error", "Buddy couldn't get in: " + why);
+            }
             Computers.add(c, m);
             changed();
             return new JSONObject().put("ok", true);

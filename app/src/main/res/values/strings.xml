@@ -1132,6 +1132,9 @@
     <!-- Button that closes the screen. -->
     <string name="signin_done">Done</string>
     <!-- Button, and the button of the confirmation sheet. -->
+    <string name="signin_remove_grok">Remove Grok</string>
+    <string name="signin_remove_grok_title">Remove Grok from Buddy?</string>
+    <string name="signin_remove_grok_text">Deletes Grok Build from Buddy’s Linux (and a leftover bun install if present). You can install it again later.</string>
     <string name="signin_sign_out">Sign out</string>
     <!-- Confirmation sheet. %1$s = agent name. -->
     <string name="signin_sign_out_title">Sign out of %1$s?</string>
@@ -2784,6 +2787,7 @@
     <string name="computers_intro">Agents run commands on your own computers over SSH, the way you would in a terminal. The commands show on a card first.</string>
     <string name="computers_mode_each">Asks before each command</string>
     <string name="computers_remove_text">Agents can’t reach it any more. Buddy’s key stays in its authorized_keys until you take it out there.</string>
+    <string name="computers_remove_password_text">Agents can’t reach it any more. The stored password is removed from the phone.</string>
     <string name="computers_add">Add a computer</string>
     <string name="computers_need_linux">Adding a computer needs Buddy’s Linux tools: install them in Settings first.</string>
     <string name="computers_name">Name</string>
@@ -2791,6 +2795,12 @@
     <string name="computers_host">Address (Tailscale name or IP)</string>
     <string name="computers_user">User on that computer</string>
     <string name="computers_port">SSH port</string>
+    <string name="computers_auth">How Buddy signs in</string>
+    <string name="computers_auth_key">SSH key</string>
+    <string name="computers_auth_password">Password</string>
+    <string name="computers_password">SSH password</string>
+    <string name="computers_password_info">Buddy stores the password encrypted on the phone (not in Linux). Prefer a key when you can.</string>
+    <string name="computers_password_needed">Enter the SSH password for that user.</string>
     <string name="computers_key_info">Add this line to the computer’s ~/.ssh/authorized_keys (on Windows: turn on OpenSSH Server, then the same file in your user folder, or administrators_authorized_keys for an admin account):</string>
     <string name="computers_key_making">Making Buddy’s key…</string>
     <string name="computers_key_failed">Buddy couldn’t make its key: %1$s</string>
